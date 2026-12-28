@@ -133,6 +133,7 @@ body:has(.tags :checked:not([value=svatby])) .wed{grid-template-rows:0fr;opacity
 /* fotka je všude přes celou obrazovku a ovládání je sklo nad ní; bez WebGL 2 zbude rozostření */
 .tabs{isolation:isolate;border-radius:25px;background:rgb(30 30 30/.62);color:#fff;-webkit-backdrop-filter:blur(20px) saturate(1.8);backdrop-filter:blur(20px) saturate(1.8);box-shadow:inset 0 0 0 .5px rgb(255 255 255/.3),0 8px 28px rgb(0 0 0/.22)}
 .gl .tabs{background:none;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:0 8px 28px rgb(0 0 0/.22)}
+.me{display:none}
 .lens{display:block;position:absolute;z-index:-1;inset:0;width:100%;height:100%;pointer-events:none}
 .row{height:var(--tabs);padding:3px}.row a{border-radius:22px;transition:background .25s}
 .row a[aria-current]{background:color-mix(in srgb,currentColor 12%,transparent)}.row a:active{background:color-mix(in srgb,currentColor 20%,transparent)}
@@ -170,9 +171,15 @@ body::after{content:"";position:fixed;z-index:4;inset:auto 0 0;height:400px;back
   .is-page{padding:var(--top) 0 0}.is-client{padding-top:76px}
   .top,.is-feed .top{height:var(--top);padding:0 26px}.is-feed .logo{padding:0}.logo img,.is-feed .logo img{width:150px}
   .is-page:not(.is-client) .top{height:110px;padding-bottom:26px;background:linear-gradient(var(--tint) 62%,transparent);pointer-events:none}.is-page .logo{pointer-events:auto}
-  .tabs{top:17px;left:50%;translate:-50%}
-  .row{grid-template-columns:repeat(4,auto)}.row a{display:flex;align-items:center;gap:9px;padding:0 20px 0 17px;font-size:.95rem;white-space:nowrap}.row .i{width:20px;height:20px}
-  .row a:not([aria-current]):hover{background:color-mix(in srgb,currentColor 9%,transparent)}
+  /* ploché menu: jen ikony, u O mně Petrova fotka, při najetí se ikona vymění za název */
+  .tabs{top:16px;left:50%;translate:-50%;border-radius:26px;background:rgb(0 0 0/.55);-webkit-backdrop-filter:blur(24px) saturate(1.5);backdrop-filter:blur(24px) saturate(1.5);box-shadow:none}
+  .is-page .tabs{background:rgb(62 62 62/.72)}
+  .row{height:52px;padding:4px;grid-template-columns:repeat(4,84px)}.row a{border-radius:22px;font-size:.95rem}
+  .row a[aria-current]{background:rgb(255 255 255/.2)}.row a:not([aria-current]):hover{background:rgb(255 255 255/.09)}
+  .row a>*{grid-area:1/1;transition:opacity .15s}.row a>span{opacity:0}
+  .row a:focus-visible>span{opacity:1}.row a:focus-visible>:not(span){opacity:0}
+  @media (hover:hover){.row a:hover>span{opacity:1}.row a:hover>:not(span){opacity:0}}
+  .me{display:block;width:30px;height:30px;border-radius:50%;object-fit:cover}.row a:has(.me) .i{display:none}
   .sub{top:calc(100% + 24px);left:50%;translate:-50%;width:max-content;gap:18px}
   .sub a{width:92px;flex:none;font-size:.85rem;transform:translateY(-34px) scale(.5)}.pic{width:76px;height:76px}.sub a:hover .pic{scale:1.05}
   body::after{inset:0 0 auto;height:460px}.is-feed::after{background:linear-gradient(rgb(0 0 0/.8) 40%,transparent)}

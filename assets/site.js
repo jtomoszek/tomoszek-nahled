@@ -279,7 +279,7 @@ const uvod = new Promise(done => {
   addEventListener('resize', ask); addEventListener('pageshow', ask); ask();
 })();
 
-/* Sklo menu, na telefonu dole, na počítači nahoře uprostřed. Safari neumí lámat pozadí přes CSS, proto si výřez stránky pod menu
+/* Sklo menu na telefonu (na počítači je menu ploché a stačí mu CSS). Safari neumí lámat pozadí přes CSS, proto si výřez stránky pod menu
    (fotku, nebo na ostatních stránkách text a obrázky) překreslíme a ohneme ho v malém shaderu: uprostřed skoro čirý, na hraně se obraz láme.
    Bez WebGL 2 zůstane obyčejné rozostření z CSS. */
 (() => {
@@ -293,7 +293,7 @@ const uvod = new Promise(done => {
     void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0, 1); }`));
   gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `#version 300 es
     precision highp float;
-    uniform sampler2D scene; uniform vec2 size; uniform float dpr, radius, soft, dim; out vec4 color;
+    uniform sampler2D scene; uniform vec2 size; uniform float dpr, radius; out vec4 color;
     float box(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
     vec3 at(vec2 p, float lod){ return textureLod(scene, clamp(p / size, .002, .998), lod).rgb; }
     void main(){
@@ -305,7 +305,7 @@ const uvod = new Promise(done => {
       float bezel = min(22. * dpr, radius * .9), x = clamp(-d / bezel, .004, 1.), q = 1. - x, q4 = q * q * q * q;
       float height = pow(1. - q4, .25), slope = q * q * q * pow(1. - q4, -.75);
       float a = atan(slope), bend = (height * bezel + 30. * dpr) * tan(a - asin(sin(a) / 1.5));
-      float flatness = smoothstep(.1, .75, x), blur = mix(.5, soft, flatness) * dpr, lod = max(max(0., log2(blur * .55)), (1. - flatness) * 1.8 + log2(dpr) * .6); // stlačený obraz na hraně by jinak zrnil
+      float flatness = smoothstep(.1, .75, x), blur = mix(.5, 2.6, flatness) * dpr, lod = max(max(0., log2(blur * .55)), (1. - flatness) * 1.8 + log2(dpr) * .6); // stlačený obraz na hraně by jinak zrnil
       vec3 s = vec3(0);
       for (int i = 0; i < 16; i++) {
         float t = float(i) * 2.39996, r = sqrt((float(i) + .5) / 16.) * blur; vec2 o = p + vec2(cos(t), sin(t)) * r;
@@ -314,7 +314,7 @@ const uvod = new Promise(done => {
       s /= 16.;
       float l = dot(s, vec3(.2126, .7152, .0722));
       s = max(vec3(0), mix(vec3(l), s, 1.3));
-      s = s / (1. + dim * l) * 1.12 + .05;       // světlá místa ztlumí, tmavá nechá
+      s = s / (1. + .25 * l) * 1.12 + .05;       // světlá místa ztlumí, tmavá nechá
       // světlo zleva shora, slabší odraz vpravo dole
       float side = p.x / size.x, k = dot(n, normalize(vec2(-.5, -.86)));
       float lit = pow(max(k, 0.), 1.4) * mix(.75, .22, side) + pow(max(-k, 0.), 2.) * mix(.12, .5, side) + .07;
@@ -327,7 +327,7 @@ const uvod = new Promise(done => {
   gl.useProgram(prog); gl.bindVertexArray(gl.createVertexArray()); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  const u = Object.fromEntries(['size', 'dpr', 'radius', 'soft', 'dim'].map(k => [k, gl.getUniformLocation(prog, k)]));
+  const u = Object.fromEntries(['size', 'dpr', 'radius'].map(k => [k, gl.getUniformLocation(prog, k)]));
 
   const posts = [...(feed?.querySelectorAll('.post') ?? [])].map(el => ({ el, slides: [...el.querySelectorAll('.slide, .bg')].filter(s => s.querySelector('img')).map(s => {
     const img = s.querySelector('img'), [x, y] = img.style.objectPosition.split(' ').map(v => parseFloat(v) / 100); return { s, img, x, y }; }) }));
@@ -377,15 +377,7 @@ const uvod = new Promise(done => {
       c.restore();
     }
     c.restore();
-    if (!phone.matches) { const f = c.createLinearGradient(0, 0, 0, 110), t = getComputedStyle(root).backgroundColor; f.addColorStop(.62, t); f.addColorStop(1, t.replace('rgb(', 'rgba(').replace(')', ', 0)')); c.fillStyle = f; c.fillRect(R.left, R.top, R.width, R.height); } // záhlaví
     c.fillStyle = 'rgb(0 0 0 / .4)'; c.fillRect(R.left, R.top, R.width, R.height); // text pod sklem nesmí přebít popisky menu
-  };
-  // stejné přechody jako v CSS na počítači: galerie tmavnou z pravého dolního rohu, ceník a O mně nahoře a dole
-  const corner = (c, r, el) => {
-    const w = r.width, h = r.height, fill = (x0, y0, x1, y1, stops) => { const f = c.createLinearGradient(x0, y0, x1, y1); for (const [at, a] of stops) f.addColorStop(at, `rgb(0 0 0 / ${a})`); c.fillStyle = f; c.fillRect(r.left, r.top, w, h); };
-    if (!feed.matches('.offer')) { const k = w * h / (w * w + h * h); return fill(r.right, r.bottom, r.right - 2 * h * k, r.bottom - 2 * w * k, [[0, .88], [.16, .66], [.34, .3], [.48, .08], [.58, 0]]); }
-    fill(0, r.bottom, 0, r.top, [[0, .8], [.28, .38], [.55, 0]]); fill(0, r.top, 0, r.top + 210, [[0, .62], [.476, .3], [1, 0]]);
-    const deep = +el.style.getPropertyValue('--f'); if (deep) fill(r.left, 0, r.right, 0, [[0, .86 * deep], [.36, .66 * deep], [.72, 0]]);
   };
   const draw = () => {
     const vh = innerHeight;
@@ -403,7 +395,6 @@ const uvod = new Promise(done => {
         c.drawImage(img, q.left + (q.width - iw) * x, q.top + (q.height - ih) * y, iw, ih); c.restore();
       }
       for (const { p, r } of near) {
-        if (!phone.matches) { corner(c, r, p.el); continue; }
         const top = r.top + r.height * .45, f = c.createLinearGradient(0, r.bottom, 0, top);
         f.addColorStop(0, `rgb(0 0 0 / ${shade})`); f.addColorStop(1, 'rgb(0 0 0 / 0)'); c.fillStyle = f; c.fillRect(r.left, top, r.width, r.bottom - top);
         const deep = +p.el.style.getPropertyValue('--f'); if (deep) { c.fillStyle = `rgb(0 0 0 / ${.84 * deep})`; c.fillRect(r.left, r.top, r.width, r.height); } // hlubší přechod pod balíčky
@@ -412,17 +403,15 @@ const uvod = new Promise(done => {
       gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, g.scene); gl.generateMipmap(gl.TEXTURE_2D);
       gl.uniform2f(u.size, w, h); gl.uniform1f(u.dpr, dpr); gl.uniform1f(u.radius, Math.min(25, R.height / 2, R.width / 2) * dpr);
-      // nahoře pod kapslí není přechod do tmy, proto sklo víc rozostří a ztlumí světlou fotku samo
-      gl.uniform1f(u.soft, phone.matches ? 2.6 : 9); gl.uniform1f(u.dim, phone.matches ? .25 : 1.7);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       g.ctx.clearRect(0, 0, w, h); g.ctx.drawImage(out, 0, out.height - h, w, h, 0, 0, w, h);
     }
   };
   // při posunu se kreslí každý snímek, při pomalém přibližování stačí každý druhý, v klidu nic
   let until = 0, slow = 0, odd = false, on = false;
-  const loop = () => { if (gl.isContextLost()) { on = false; return; } const now = performance.now(); odd = !odd; if (now < until || odd || now >= slow) draw(); if (now < Math.max(until, slow)) requestAnimationFrame(loop); else on = false; };
-  const wake = (ms = 250) => { until = Math.max(until, performance.now() + ms); if (!on) { on = true; requestAnimationFrame(loop); } };
-  const setup = () => { root.classList.add('gl'); shade = parseFloat(getComputedStyle(root).getPropertyValue('--shade')) || 0; wake(); };
+  const loop = () => { if (gl.isContextLost() || !phone.matches) { on = false; return; } const now = performance.now(); odd = !odd; if (now < until || odd || now >= slow) draw(); if (now < Math.max(until, slow)) requestAnimationFrame(loop); else on = false; };
+  const wake = (ms = 250) => { until = Math.max(until, performance.now() + ms); if (!on && phone.matches) { on = true; requestAnimationFrame(loop); } };
+  const setup = () => { root.classList.toggle('gl', phone.matches); shade = parseFloat(getComputedStyle(root).getPropertyValue('--shade')) || 0; wake(); };
   document.addEventListener('scroll', () => wake(), { passive: true, capture: true });
   document.addEventListener('load', () => wake(), true);
   if (feed) feed.addEventListener('animationstart', () => { slow = performance.now() + 14200; wake(); });
