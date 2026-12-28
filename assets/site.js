@@ -66,7 +66,7 @@ const drop = (x1, r1, x2, r2, arc, y = 0) => {
   addEventListener('pageshow', e => e.persisted && set(null));
 })();
 
-/* Úvodní animace. Příslib se splní ve chvíli, kdy začne odcházet, a teprve pak se rozhýbe feed. */
+/* Úvodní animace. Příslib se splní ve chvíli, kdy začne odcházet, a teprve pak se rozhýbe feed. Vrací, jestli člověk viděl šipky. */
 const uvod = new Promise(done => {
   const root = document.documentElement, box = document.querySelector('.intro'), logo = document.querySelector('.logo');
   logo?.addEventListener('click', e => { // logo vrací na začátek i s úvodem
@@ -76,17 +76,42 @@ const uvod = new Promise(done => {
   if (!box || !root.classList.contains('uvod')) { root.classList.remove('uvod'); box?.remove(); return done(); }
   try { sessionStorage.setItem('uvod', 1); sessionStorage.removeItem('feed:/tomoszek-nahled/'); } catch {}
   const img = box.querySelector('img'), svg = box.querySelector('svg'), skip = ['pointerdown', 'wheel', 'keydown'];
-  let timer, over = false;
-  const end = () => {
-    if (over) return; over = true; clearTimeout(timer); skip.forEach(t => removeEventListener(t, end));
-    const a = svg.getBoundingClientRect(), b = [...logo.children].map(i => i.getBoundingClientRect()).find(r => r.width), ms = 850;
-    root.classList.add('konec'); done();
+  const feed = document.getElementById('feed'), strip = feed.querySelector('.strip'), ms = 850;
+  const ways = [feed.children.length > 1 && 'dolu', strip.children.length > 1 && 'vpravo'].filter(Boolean), guide = matchMedia('(max-width: 899px)').matches && ways.length;
+  let timer, step = 0;
+  const fly = () => { // logo letí z prostředku na své místo v rohu
+    const a = svg.getBoundingClientRect(), b = [...logo.children].map(i => i.getBoundingClientRect()).find(r => r.width);
     svg.animate([{ transform: 'none' }, { transform: `translate(${b.left - a.left}px,${b.top - a.top}px) scale(${b.width / a.width})` }], { duration: ms, easing: 'cubic-bezier(.6,0,.15,1)', fill: 'forwards' });
-    svg.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, delay: ms, fill: 'forwards' });
-    setTimeout(() => root.classList.remove('uvod', 'foto', 'konec'), ms + 260);
-    setTimeout(() => logo.style.opacity = 1, ms); setTimeout(() => { logo.style.opacity = ''; box.remove(); }, ms + 600);
   };
-  const start = () => { if (over || root.classList.contains('foto')) return; root.classList.add('foto'); timer = setTimeout(end, 3700); };
+  const leave = wait => { // tma odejde a místo loga z úvodu zůstane logo stránky
+    step = 2; root.classList.add('konec'); done(guide);
+    svg.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, delay: wait, fill: 'forwards' });
+    setTimeout(() => root.classList.remove('uvod', 'foto', 'konec', 'sipky'), ms + 260);
+    setTimeout(() => logo.style.opacity = 1, wait); setTimeout(() => { logo.style.opacity = ''; box.remove(); }, ms + 600);
+  };
+  // na telefonu po úvodu zůstane fotka ztmavená se šipkami, dokud se člověk poprvé neposune nebo neklepne
+  const show = () => {
+    const el = box.appendChild(document.createElement('div')); el.className = 'vodi';
+    el.innerHTML = ways.map(w => `<span class="${w}"><svg viewBox="0 0 14 72"><path pathLength="1" d="M7 1v69"/><path d="M1.5 64.5 7 70l5.5-5.5"/></svg></span>`).join('');
+    root.classList.add('sipky');
+    setTimeout(() => { // od téhle chvíle jde prst skrz tmu přímo na fotky
+      root.classList.add('volno');
+      const off = new AbortController(), opt = { capture: true, passive: true, signal: off.signal }, go = () => { if (step === 2) return; off.abort(); root.classList.remove('volno'); leave(0); };
+      const y = feed.scrollTop, x = strip.scrollLeft;
+      feed.addEventListener('scroll', () => { if (Math.abs(feed.scrollTop - y) > 6 || Math.abs(strip.scrollLeft - x) > 6) go(); }, opt);
+      addEventListener('keydown', go, opt);
+      addEventListener('click', e => {
+        const hit = [...el.children].find(s => { const r = s.getBoundingClientRect(); return e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; });
+        if (hit) { e.preventDefault(); e.stopPropagation(); hit.className === 'dolu' ? feed.scrollTo({ top: feed.clientHeight, behavior: 'smooth' }) : strip.scrollTo({ left: strip.clientWidth, behavior: 'smooth' }); }
+        go();
+      }, { capture: true, signal: off.signal });
+    }, 700);
+  };
+  const end = () => {
+    if (step) return; step = 1; clearTimeout(timer); skip.forEach(t => removeEventListener(t, end));
+    fly(); guide ? show() : leave(ms);
+  };
+  const start = () => { if (step || root.classList.contains('foto')) return; root.classList.add('foto'); timer = setTimeout(end, 3700); };
   skip.forEach(t => addEventListener(t, end, { passive: true })); // klepnutí, posun nebo klávesa úvod přeskočí
   img.decode().then(start, start); setTimeout(start, 2500);
 });
@@ -101,7 +126,15 @@ const uvod = new Promise(done => {
   const offer = feed.matches('.offer'), pricing = offer && location.pathname === '/tomoszek-nahled/cenik'; // ceník a O mně mají stejné ovládání, místo galerií témata a místo fotek texty
   const posts = [...feed.querySelectorAll('.post')];
   let cur = -1;
-  const state = posts.map(p => ({ strip: p.querySelector('.strip'), slides: [...p.querySelectorAll('.slide')], track: p.querySelector('.dots div'), i: 0 }));
+  // na počítači jdou napřed fotky na šířku, na telefonu platí pořadí z administrace
+  const desk = matchMedia('(min-width: 900px)'), given = posts.map(p => [...p.querySelectorAll('.slide')]);
+  const sorted = p => {
+    const wide = s => s.matches('.land'), list = desk.matches ? [...given[p].filter(wide), ...given[p].filter(s => !wide(s))] : given[p];
+    if (list.some((s, i) => s !== s.parentNode.children[i])) list[0].parentNode.append(...list);
+    if (!offer) list.forEach((s, i) => { const img = s.querySelector('img'); img.alt = img.alt.replace(/fotka \d+ z/, `fotka ${i + 1} z`); });
+    return list;
+  };
+  const state = posts.map((p, n) => ({ strip: p.querySelector('.strip'), slides: sorted(n), track: p.querySelector('.dots div'), i: 0 }));
   const warm = (p, i) => state[p]?.slides[i]?.querySelector('img')?.setAttribute('loading', 'eager'); // další fotka je připravená dřív, než ji prst přitáhne
 
   // Aktivní kulička se nafoukne, natáhne k sousední a přelije se do ní. f je poloha posunu, třeba 1,5 = půl cesty mezi 2. a 3. fotkou.
@@ -169,6 +202,12 @@ const uvod = new Promise(done => {
   // po otočení telefonu zůstaň na stejné fotce
   addEventListener('resize', () => { const c = cur; feed.scrollTo({ top: c * feed.clientHeight, behavior: 'instant' }); state.forEach(s => s.strip.scrollTo({ left: s.i * s.strip.clientWidth, behavior: 'instant' })); });
 
+  // když okno přejde mezi telefonem a počítačem, zůstane na očích stejná fotka
+  desk.addEventListener('change', () => state.forEach((s, p) => {
+    const seen = s.slides[s.i]; s.slides = sorted(p); s.i = s.slides.indexOf(seen); if (p === cur) setPhoto(p, s.i);
+    s.strip.scrollTo({ left: s.i * s.strip.clientWidth, behavior: 'instant' }); dots(s, s.i);
+  }));
+
   let saved = 0; try { saved = +sessionStorage.getItem('feed:' + location.pathname) || 0; } catch {}
   if (offer) { // z menu začíná stránka od začátku, na stejné místo vrací jen tlačítko zpět, obnovení nebo odkaz na kategorii
     const at = posts.findIndex(p => '#' + p.id === location.hash);
@@ -179,8 +218,25 @@ const uvod = new Promise(done => {
 
   // při první návštěvě fotka jednou uhne a ukáže, že vedle je další
   const hint = offer ? 'swipe-cenik' : 'swipe'; let seen = true; try { seen = localStorage.getItem(hint); localStorage.setItem(hint, 1); } catch {}
-  if (!seen && !calm && matchMedia('(max-width: 899px)').matches && state[cur].slides.length > 1) uvod.then(() => setTimeout(() => state[cur].i === 0 && state[cur].slides.slice(0, 2).forEach(s =>
+  if (!seen && !calm && matchMedia('(max-width: 899px)').matches && state[cur].slides.length > 1) uvod.then(guided => guided || setTimeout(() => state[cur].i === 0 && state[cur].slides.slice(0, 2).forEach(s =>
     s.animate([{ transform: 'none' }, { transform: 'translateX(-22%)', offset: .4 }, { transform: 'translateX(-22%)', offset: .55 }, { transform: 'none' }], { duration: 1300, easing: 'cubic-bezier(.4,0,.2,1)' })), 1500));
+})();
+
+/* Na telefonu se dole u názvu pohupuje tenká šipka a naznačuje posun dolů. Zmizí po prvním posunutí a do konce návštěvy se na té stránce nevrátí. */
+(() => {
+  const feed = document.getElementById('feed'), key = 'dolu:' + (feed?.matches('.offer') ? location.pathname : 'feed');
+  let done = !feed || feed.children.length < 2 || !matchMedia('(max-width: 899px)').matches;
+  try { done ||= !!sessionStorage.getItem(key); } catch {}
+  if (done) return;
+  const el = document.createElement('i'), dots = feed.querySelector('.cap .dots');
+  el.className = 'flow'; el.ariaHidden = 'true'; el.innerHTML = '<svg viewBox="0 0 14 44"><path d="M7 1v41M1.5 36.5 7 42l5.5-5.5"/></svg>';
+  const end = () => {
+    if (done || feed.scrollTop < feed.clientHeight * .25) return;
+    done = true; feed.removeEventListener('scroll', end); try { sessionStorage.setItem(key, 1); } catch {}
+    el.classList.remove('on'); setTimeout(() => el.remove(), 600);
+  };
+  feed.addEventListener('scroll', end, { passive: true }); end();
+  uvod.then(() => setTimeout(() => { if (done) return; dots ? dots.after(el) : feed.querySelector('.cap').append(el); el.offsetWidth; el.classList.add('on'); }, 1400));
 })();
 
 /* Logo leží přímo na fotce: na světlém místě je tmavé, na tmavém bílé.
@@ -223,7 +279,7 @@ const uvod = new Promise(done => {
   addEventListener('resize', ask); addEventListener('pageshow', ask); ask();
 })();
 
-/* Sklo spodního menu. Safari neumí lámat pozadí přes CSS, proto si výřez stránky pod menu
+/* Sklo menu, na telefonu dole, na počítači nahoře uprostřed. Safari neumí lámat pozadí přes CSS, proto si výřez stránky pod menu
    (fotku, nebo na ostatních stránkách text a obrázky) překreslíme a ohneme ho v malém shaderu: uprostřed skoro čirý, na hraně se obraz láme.
    Bez WebGL 2 zůstane obyčejné rozostření z CSS. */
 (() => {
@@ -237,7 +293,7 @@ const uvod = new Promise(done => {
     void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0, 1); }`));
   gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `#version 300 es
     precision highp float;
-    uniform sampler2D scene; uniform vec2 size; uniform float dpr, radius; out vec4 color;
+    uniform sampler2D scene; uniform vec2 size; uniform float dpr, radius, soft, dim; out vec4 color;
     float box(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
     vec3 at(vec2 p, float lod){ return textureLod(scene, clamp(p / size, .002, .998), lod).rgb; }
     void main(){
@@ -249,7 +305,7 @@ const uvod = new Promise(done => {
       float bezel = min(22. * dpr, radius * .9), x = clamp(-d / bezel, .004, 1.), q = 1. - x, q4 = q * q * q * q;
       float height = pow(1. - q4, .25), slope = q * q * q * pow(1. - q4, -.75);
       float a = atan(slope), bend = (height * bezel + 30. * dpr) * tan(a - asin(sin(a) / 1.5));
-      float flatness = smoothstep(.1, .75, x), blur = mix(.5, 2.6, flatness) * dpr, lod = max(max(0., log2(blur * .55)), (1. - flatness) * 1.8 + log2(dpr) * .6); // stlačený obraz na hraně by jinak zrnil
+      float flatness = smoothstep(.1, .75, x), blur = mix(.5, soft, flatness) * dpr, lod = max(max(0., log2(blur * .55)), (1. - flatness) * 1.8 + log2(dpr) * .6); // stlačený obraz na hraně by jinak zrnil
       vec3 s = vec3(0);
       for (int i = 0; i < 16; i++) {
         float t = float(i) * 2.39996, r = sqrt((float(i) + .5) / 16.) * blur; vec2 o = p + vec2(cos(t), sin(t)) * r;
@@ -258,7 +314,7 @@ const uvod = new Promise(done => {
       s /= 16.;
       float l = dot(s, vec3(.2126, .7152, .0722));
       s = max(vec3(0), mix(vec3(l), s, 1.3));
-      s = s / (1. + .25 * l) * 1.12 + .05;       // světlá místa ztlumí, tmavá nechá
+      s = s / (1. + dim * l) * 1.12 + .05;       // světlá místa ztlumí, tmavá nechá
       // světlo zleva shora, slabší odraz vpravo dole
       float side = p.x / size.x, k = dot(n, normalize(vec2(-.5, -.86)));
       float lit = pow(max(k, 0.), 1.4) * mix(.75, .22, side) + pow(max(-k, 0.), 2.) * mix(.12, .5, side) + .07;
@@ -271,7 +327,7 @@ const uvod = new Promise(done => {
   gl.useProgram(prog); gl.bindVertexArray(gl.createVertexArray()); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  const u = Object.fromEntries(['size', 'dpr', 'radius'].map(k => [k, gl.getUniformLocation(prog, k)]));
+  const u = Object.fromEntries(['size', 'dpr', 'radius', 'soft', 'dim'].map(k => [k, gl.getUniformLocation(prog, k)]));
 
   const posts = [...(feed?.querySelectorAll('.post') ?? [])].map(el => ({ el, slides: [...el.querySelectorAll('.slide, .bg')].filter(s => s.querySelector('img')).map(s => {
     const img = s.querySelector('img'), [x, y] = img.style.objectPosition.split(' ').map(v => parseFloat(v) / 100); return { s, img, x, y }; }) }));
@@ -320,7 +376,16 @@ const uvod = new Promise(done => {
       else if (o.img.complete && o.img.naturalWidth) { const k = Math.max(o.width / o.img.naturalWidth, o.height / o.img.naturalHeight), w = o.img.naturalWidth * k, h = o.img.naturalHeight * k; c.clip(); c.drawImage(o.img, o.left + (o.width - w) * o.pos[0], o.top + (o.height - h) * o.pos[1], w, h); }
       c.restore();
     }
-    c.restore(); c.fillStyle = 'rgb(0 0 0 / .4)'; c.fillRect(R.left, R.top, R.width, R.height); // text pod sklem nesmí přebít popisky menu
+    c.restore();
+    if (!phone.matches) { const f = c.createLinearGradient(0, 0, 0, 110), t = getComputedStyle(root).backgroundColor; f.addColorStop(.62, t); f.addColorStop(1, t.replace('rgb(', 'rgba(').replace(')', ', 0)')); c.fillStyle = f; c.fillRect(R.left, R.top, R.width, R.height); } // záhlaví
+    c.fillStyle = 'rgb(0 0 0 / .4)'; c.fillRect(R.left, R.top, R.width, R.height); // text pod sklem nesmí přebít popisky menu
+  };
+  // stejné přechody jako v CSS na počítači: galerie tmavnou z pravého dolního rohu, ceník a O mně nahoře a dole
+  const corner = (c, r, el) => {
+    const w = r.width, h = r.height, fill = (x0, y0, x1, y1, stops) => { const f = c.createLinearGradient(x0, y0, x1, y1); for (const [at, a] of stops) f.addColorStop(at, `rgb(0 0 0 / ${a})`); c.fillStyle = f; c.fillRect(r.left, r.top, w, h); };
+    if (!feed.matches('.offer')) { const k = w * h / (w * w + h * h); return fill(r.right, r.bottom, r.right - 2 * h * k, r.bottom - 2 * w * k, [[0, .88], [.16, .66], [.34, .3], [.48, .08], [.58, 0]]); }
+    fill(0, r.bottom, 0, r.top, [[0, .8], [.28, .38], [.55, 0]]); fill(0, r.top, 0, r.top + 210, [[0, .62], [.476, .3], [1, 0]]);
+    const deep = +el.style.getPropertyValue('--f'); if (deep) fill(r.left, 0, r.right, 0, [[0, .86 * deep], [.36, .66 * deep], [.72, 0]]);
   };
   const draw = () => {
     const vh = innerHeight;
@@ -338,6 +403,7 @@ const uvod = new Promise(done => {
         c.drawImage(img, q.left + (q.width - iw) * x, q.top + (q.height - ih) * y, iw, ih); c.restore();
       }
       for (const { p, r } of near) {
+        if (!phone.matches) { corner(c, r, p.el); continue; }
         const top = r.top + r.height * .45, f = c.createLinearGradient(0, r.bottom, 0, top);
         f.addColorStop(0, `rgb(0 0 0 / ${shade})`); f.addColorStop(1, 'rgb(0 0 0 / 0)'); c.fillStyle = f; c.fillRect(r.left, top, r.width, r.bottom - top);
         const deep = +p.el.style.getPropertyValue('--f'); if (deep) { c.fillStyle = `rgb(0 0 0 / ${.84 * deep})`; c.fillRect(r.left, r.top, r.width, r.height); } // hlubší přechod pod balíčky
@@ -346,15 +412,17 @@ const uvod = new Promise(done => {
       gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, g.scene); gl.generateMipmap(gl.TEXTURE_2D);
       gl.uniform2f(u.size, w, h); gl.uniform1f(u.dpr, dpr); gl.uniform1f(u.radius, Math.min(25, R.height / 2, R.width / 2) * dpr);
+      // nahoře pod kapslí není přechod do tmy, proto sklo víc rozostří a ztlumí světlou fotku samo
+      gl.uniform1f(u.soft, phone.matches ? 2.6 : 9); gl.uniform1f(u.dim, phone.matches ? .25 : 1.7);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       g.ctx.clearRect(0, 0, w, h); g.ctx.drawImage(out, 0, out.height - h, w, h, 0, 0, w, h);
     }
   };
   // při posunu se kreslí každý snímek, při pomalém přibližování stačí každý druhý, v klidu nic
   let until = 0, slow = 0, odd = false, on = false;
-  const loop = () => { if (!phone.matches || gl.isContextLost()) { on = false; return; } const now = performance.now(); odd = !odd; if (now < until || odd || now >= slow) draw(); if (now < Math.max(until, slow)) requestAnimationFrame(loop); else on = false; };
+  const loop = () => { if (gl.isContextLost()) { on = false; return; } const now = performance.now(); odd = !odd; if (now < until || odd || now >= slow) draw(); if (now < Math.max(until, slow)) requestAnimationFrame(loop); else on = false; };
   const wake = (ms = 250) => { until = Math.max(until, performance.now() + ms); if (!on) { on = true; requestAnimationFrame(loop); } };
-  const setup = () => { root.classList.toggle('gl', phone.matches); shade = parseFloat(getComputedStyle(root).getPropertyValue('--shade')) || 0; wake(); };
+  const setup = () => { root.classList.add('gl'); shade = parseFloat(getComputedStyle(root).getPropertyValue('--shade')) || 0; wake(); };
   document.addEventListener('scroll', () => wake(), { passive: true, capture: true });
   document.addEventListener('load', () => wake(), true);
   if (feed) feed.addEventListener('animationstart', () => { slow = performance.now() + 14200; wake(); });
